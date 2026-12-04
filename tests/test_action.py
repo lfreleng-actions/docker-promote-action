@@ -629,6 +629,19 @@ class VersionTest(unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertFalse(latest.is_release(tag))
 
+    def test_overlong_registry_tags_ignored(self) -> None:
+        # A registry tag list is not checked against refs.TAG; past
+        # 4,300 digits int() raised ValueError out of decide().
+        longest = "1.0." + "1" * 124
+        self.assertEqual(len(longest), latest.MAX_TAG)
+        self.assertTrue(latest.is_release(longest))
+        self.assertTrue(latest.is_release("1.0.0+" + "b" * 122))
+        for tag in (longest + "1", "9" * 4301 + ".0.0", "1.0.0+" + "b" * 123):
+            with self.subTest(length=len(tag)):
+                self.assertIsNone(latest.parse(tag))
+                decision = latest.decide("1.0.0", [tag, "0.9.0"])
+                self.assertEqual((decision.move, decision.highest), (True, "0.9.0"))
+
 
 def history(sandbox: Any, name: str, *tags: str, latest: str = "") -> None:
     """Earlier releases of ``name`` on PUSH, each its own image."""

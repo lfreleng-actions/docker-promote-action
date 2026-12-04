@@ -15,6 +15,8 @@ consumers pulling 'latest' would silently downgrade a major version.
 * Build metadata does not count, in SemVer's '+' form or the '_' form
   Docker tags carry instead: 1.2.3_build.5 equals 1.2.3.
 * Equal counts as highest, so re-running the highest release converges.
+* A tag longer than Docker's 128-character limit is not a tag, so a
+  registry listing one has it ignored rather than failing the step.
 """
 
 from __future__ import annotations
@@ -36,6 +38,9 @@ _VERSION = re.compile(
     rf"(?:-(?P<prerelease>{_IDENTIFIER}(?:\.{_IDENTIFIER})*))?"
     r"(?:[+_][0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
+# Docker's tag grammar (refs.TAG) caps a tag here. The bound also keeps
+# int() below its 4,300-digit limit, which would otherwise raise.
+MAX_TAG = 128
 
 
 @dataclass(frozen=True)
@@ -50,7 +55,7 @@ class Version:
 
 def parse(tag: str) -> Version | None:
     """``tag`` as a version, or None when it is not SemVer."""
-    match = _VERSION.fullmatch(tag)
+    match = _VERSION.fullmatch(tag) if len(tag) <= MAX_TAG else None
     if not match:
         return None
     release = (int(match["major"]), int(match["minor"]), int(match["patch"]))
