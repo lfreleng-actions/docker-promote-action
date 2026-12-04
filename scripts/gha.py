@@ -24,8 +24,14 @@ def _escape_data(value: str) -> str:
 
 
 def annotate(level: str, message: str) -> None:
-    """Emit a workflow command annotation (error, warning or notice)."""
-    print(f"::{level}::{_escape_data(message)}", flush=True)
+    """Emit a workflow command annotation (error, warning or notice).
+
+    A lone surrogate, which UTF-8 cannot carry, is shown as its
+    backslash escape: JSON input can spell one, and printing it would
+    otherwise fail in place of the annotation.
+    """
+    text = message.encode("utf-8", "backslashreplace").decode("utf-8")
+    print(f"::{level}::{_escape_data(text)}", flush=True)
 
 
 def mask(value: str) -> None:
