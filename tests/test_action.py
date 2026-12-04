@@ -90,6 +90,9 @@ class ValidationTest(SandboxTestCase):
             '[{"name": "a", "version": "1"}, {"name": "a", "version": "2"}]': (
                 "names a more than once"
             ),
+            # Deeper than json's recursion limit, which raises
+            # RecursionError rather than ValueError.
+            "[" * 50_000: "containers_json must be",
         }
         for raw, message in cases.items():
             with self.subTest(containers_json=raw):
@@ -981,6 +984,7 @@ class LatestModeTest(SandboxTestCase):
             json.dumps([{**good, "image": f"{GHCR}:1.0"}]): "not an image repository",
             json.dumps([{**good, "image": "onap/app"}]): "not an image repository",
             json.dumps([{**good, "image": "ghcr.io"}]): "not an image repository",
+            "[" * 50_000: "images_json must be",
         }
         for raw, message in cases.items():
             with self.subTest(images_json=raw):
