@@ -21,7 +21,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from scripts import crane, install, latest, promote
+from scripts import crane, gha, install, latest, promote
 from scripts.gha import ActionError
 from scripts.refs import base_problem, login_endpoint
 from tests.support import ROOT, SandboxTestCase, digest, run_action
@@ -90,6 +90,11 @@ class ValidationTest(SandboxTestCase):
             '[{"name": "a", "version": "1"}, {"name": "a", "version": "2"}]': (
                 "names a more than once"
             ),
+            # Deeper than json's recursion limit, which raises
+            # RecursionError rather than ValueError.
+            "[" * 50_000: "containers_json must be",
+            # A lone surrogate, which UTF-8 cannot carry, in the message.
+            '[{"name": "a", "version": "\\ud800"}]': "tag: '\\ud800'",
         }
         for raw, message in cases.items():
             with self.subTest(containers_json=raw):
@@ -624,6 +629,19 @@ class VersionTest(unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertFalse(latest.is_release(tag))
 
+    def test_overlong_registry_tags_ignored(self) -> None:
+        # A registry tag list is not checked against refs.TAG; past
+        # 4,300 digits int() raised ValueError out of decide().
+        longest = "1.0." + "1" * 124
+        self.assertEqual(len(longest), latest.MAX_TAG)
+        self.assertTrue(latest.is_release(longest))
+        self.assertTrue(latest.is_release("1.0.0+" + "b" * 122))
+        for tag in (longest + "1", "9" * 4301 + ".0.0", "1.0.0+" + "b" * 123):
+            with self.subTest(length=len(tag)):
+                self.assertIsNone(latest.parse(tag))
+                decision = latest.decide("1.0.0", [tag, "0.9.0"])
+                self.assertEqual((decision.move, decision.highest), (True, "0.9.0"))
+
 
 def history(sandbox: Any, name: str, *tags: str, latest: str = "") -> None:
     """Earlier releases of ``name`` on PUSH, each its own image."""
@@ -981,6 +999,7 @@ class LatestModeTest(SandboxTestCase):
             json.dumps([{**good, "image": f"{GHCR}:1.0"}]): "not an image repository",
             json.dumps([{**good, "image": "onap/app"}]): "not an image repository",
             json.dumps([{**good, "image": "ghcr.io"}]): "not an image repository",
+            "[" * 50_000: "images_json must be",
         }
         for raw, message in cases.items():
             with self.subTest(images_json=raw):
@@ -1710,6 +1729,17 @@ def _archive(binary: bytes) -> bytes:
         info.size = len(binary)
         tar.addfile(info, io.BytesIO(binary))
     return buffer.getvalue()
+
+
+class AnnotateTest(unittest.TestCase):
+    """Annotations reach a strict UTF-8 log whatever the message holds."""
+
+    def test_lone_surrogate_shown_as_escape(self) -> None:
+        buffer = io.BytesIO()
+        stream = io.TextIOWrapper(buffer, encoding="utf-8", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            gha.annotate("error", "bad '\ud800'\n100%")
+        self.assertEqual(buffer.getvalue(), b"::error::bad '\\ud800'%0A100%25\n")
 
 
 class CraneEnvironmentTest(unittest.TestCase):

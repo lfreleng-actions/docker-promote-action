@@ -534,6 +534,24 @@ scripts in `tests/legacy/` call.
 python3 -m unittest discover -s tests -t .
 ```
 
+`tests/fuzz/` holds Atheris fuzz harnesses for the code that reads
+input the action does not control: `fuzz_refs.py` covers registry
+bases, login endpoints and canonical repositories,
+`fuzz_release_inputs.py` covers `containers_json` and `images_json`,
+and `fuzz_latest.py` covers the `latest` rule. Each harness names
+the contract it checks, and `tests/test_fuzz.py` replays every seed
+through those checks without Atheris. An organisation job fuzzes
+them daily. To fuzz one by hand on Linux x86_64 with CPython 3.12 to
+3.14:
+
+```shell
+python3 -m venv /tmp/fuzz && /tmp/fuzz/bin/pip install atheris
+/tmp/fuzz/bin/python tests/fuzz/fuzz_refs.py -max_total_time=60
+```
+
+With no input directory a harness fuzzes from its own seeds; given
+input files, it runs each once and exits.
+
 `tests/fakecrane.py` stands in for crane, modelling the messages and
 behaviour of crane 0.22.1 as measured against a `registry:2`
 container. The CI workflow also runs the action against a real local

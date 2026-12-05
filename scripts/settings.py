@@ -115,7 +115,8 @@ def parse_images(raw: str) -> list[Pushed]:
     """The images of images_json, checked in full; other keys are ignored."""
     try:
         data = json.loads(raw)
-    except ValueError as err:
+    # Nesting past json's recursion limit raises RecursionError.
+    except (ValueError, RecursionError) as err:
         raise ActionError(IMAGES_ERROR) from err
     if not isinstance(data, list) or not data:
         raise ActionError(IMAGES_ERROR)
@@ -160,7 +161,8 @@ def parse_containers(raw: str) -> list[tuple[str, str]]:
     """The (name, version) pairs of containers_json, checked in full."""
     try:
         data = json.loads(raw)
-    except ValueError as err:
+    # Nesting past json's recursion limit raises RecursionError.
+    except (ValueError, RecursionError) as err:
         raise ActionError(CONTAINERS_ERROR) from err
     if not isinstance(data, list) or not data:
         raise ActionError(CONTAINERS_ERROR)
