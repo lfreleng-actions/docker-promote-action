@@ -46,6 +46,7 @@ import io
 import json
 import sys
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -54,7 +55,7 @@ if str(ROOT) not in sys.path:
 from scripts import gha  # noqa: E402  (needs the path above)
 from scripts.gha import ActionError  # noqa: E402
 from scripts.settings import parse_containers, parse_images  # noqa: E402
-from tests.fuzz import fuzz_argv, grammar  # noqa: E402
+from tests.fuzz import Atheris, fuzz_argv, grammar  # noqa: E402
 
 PREFIX = "::error::"
 
@@ -69,16 +70,17 @@ def _decoded(raw: str) -> list[object] | None:
     deeply for this decoder to tell.
     """
     try:
-        data = json.loads(raw)
+        data: object = json.loads(raw)
     except ValueError:
         return None
-    return data if isinstance(data, list) and data else None
+    return cast(list[object], data) if isinstance(data, list) and data else None
 
 
 def _strings(entry: object, keys: tuple[str, str]) -> tuple[str, str] | None:
     if not isinstance(entry, dict):
         return None
-    first, second = entry.get(keys[0]), entry.get(keys[1])
+    fields = cast(dict[str, object], entry)
+    first, second = fields.get(keys[0]), fields.get(keys[1])
     if not isinstance(first, str) or not isinstance(second, str):
         return None
     return first, second
@@ -92,7 +94,7 @@ def expected_containers(raw: str) -> list[tuple[str, str]] | None:
     data = _decoded(raw)
     if data is None:
         return None
-    pairs = []
+    pairs: list[tuple[str, str]] = []
     names: set[str] = set()
     for entry in data:
         pair = _strings(entry, ("name", "version"))
@@ -160,7 +162,7 @@ def _unescape(payload: str) -> str:
     Any other '%' is a character the escaping should have encoded.
     """
     codes = {"%25": "%", "%0D": "\r", "%0A": "\n"}
-    out = []
+    out: list[str] = []
     index = 0
     while index < len(payload):
         code = payload[index : index + 3]
@@ -311,11 +313,13 @@ SEEDS: tuple[bytes, ...] = (
 
 def main() -> None:
     """Fuzz ``check`` under Atheris, from the seeds unless given inputs."""
+    # Atheris is an optional dependency used only when fuzzing.
     import atheris  # type: ignore[import-not-found,unused-ignore]
 
-    atheris.instrument_all()  # pyright: ignore[reportAttributeAccessIssue]
-    atheris.Setup(fuzz_argv(sys.argv, SEEDS), check)
-    atheris.Fuzz()
+    fuzzer = cast(Atheris, atheris)
+    fuzzer.instrument_all()
+    fuzzer.Setup(fuzz_argv(sys.argv, SEEDS), check)
+    fuzzer.Fuzz()
 
 
 if __name__ == "__main__":

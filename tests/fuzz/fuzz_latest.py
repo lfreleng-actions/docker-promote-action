@@ -38,13 +38,14 @@ import string
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.latest import Decision, Version, decide, is_release, parse  # noqa: E402
-from tests.fuzz import fuzz_argv  # noqa: E402
+from tests.fuzz import Atheris, fuzz_argv  # noqa: E402
 
 _DIGITS = frozenset(string.digits)
 _IDENTIFIER = frozenset(string.ascii_letters + string.digits + "-")
@@ -207,11 +208,13 @@ SEEDS: tuple[bytes, ...] = (
 
 def main() -> None:
     """Fuzz ``check`` under Atheris, from the seeds unless given inputs."""
+    # Atheris is an optional dependency used only when fuzzing.
     import atheris  # type: ignore[import-not-found,unused-ignore]
 
-    atheris.instrument_all()  # pyright: ignore[reportAttributeAccessIssue]
-    atheris.Setup(fuzz_argv(sys.argv, SEEDS), check)
-    atheris.Fuzz()
+    fuzzer = cast(Atheris, atheris)
+    fuzzer.instrument_all()
+    fuzzer.Setup(fuzz_argv(sys.argv, SEEDS), check)
+    fuzzer.Fuzz()
 
 
 if __name__ == "__main__":

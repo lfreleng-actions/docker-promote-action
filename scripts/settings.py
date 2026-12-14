@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from typing import cast
 
 from scripts import gha, image_namespace
 from scripts.gha import ActionError
@@ -93,10 +94,12 @@ class Pushed:
 def _image_problem(entry: object) -> str | None:
     if not isinstance(entry, dict):
         return "is not an object"
-    for key in ("image", "digest"):
-        if not isinstance(entry.get(key), str):
-            return f"needs a string '{key}'"
-    image, digest = entry["image"], entry["digest"]
+    fields = cast(dict[str, object], entry)
+    image, digest = fields.get("image"), fields.get("digest")
+    if not isinstance(image, str):
+        return "needs a string 'image'"
+    if not isinstance(digest, str):
+        return "needs a string 'digest'"
     if (
         "/" not in image
         or base_problem(image)
@@ -114,7 +117,7 @@ def _image_problem(entry: object) -> str | None:
 def parse_images(raw: str) -> list[Pushed]:
     """The images of images_json, checked in full; other keys are ignored."""
     try:
-        data = json.loads(raw)
+        data: object = json.loads(raw)
     # Nesting past json's recursion limit raises RecursionError.
     except (ValueError, RecursionError) as err:
         raise ActionError(IMAGES_ERROR) from err
@@ -125,13 +128,16 @@ def parse_images(raw: str) -> list[Pushed]:
     # name the same 'latest' move; two digests would be two targets.
     images: dict[str, Pushed] = {}
     conflicts: set[str] = set()
-    for index, entry in enumerate(data):
+    for index, entry in enumerate(cast(list[object], data)):
         problem = _image_problem(entry)
         if problem:
             raise ActionError(f"{IMAGES_ERROR}; entry #{index + 1} {problem}")
-        repository = canonical_repository(entry["image"])
-        first = images.setdefault(repository, Pushed(entry["image"], entry["digest"]))
-        if first.digest != entry["digest"]:
+        fields = cast(dict[str, object], entry)
+        image = cast(str, fields["image"])
+        digest = cast(str, fields["digest"])
+        repository = canonical_repository(image)
+        first = images.setdefault(repository, Pushed(image, digest))
+        if first.digest != digest:
             conflicts.add(repository)
     if conflicts:
         raise ActionError(
@@ -144,36 +150,44 @@ def parse_images(raw: str) -> list[Pushed]:
 def _container_problem(entry: object) -> str | None:
     if not isinstance(entry, dict):
         return "is not an object"
-    for key in ("name", "version"):
-        if not isinstance(entry.get(key), str):
-            return f"needs a string '{key}'"
-    if not PATH.fullmatch(entry["name"]):
+    fields = cast(dict[str, object], entry)
+    name, version = fields.get("name"), fields.get("version")
+    if not isinstance(name, str):
+        return "needs a string 'name'"
+    if not isinstance(version, str):
+        return "needs a string 'version'"
+    if not PATH.fullmatch(name):
         return (
             "has a 'name' that is not a repository path (lowercase alphanumeric "
             "runs joined by '.', '_', '__' or '-', in '/'-separated parts)"
         )
-    if not TAG.fullmatch(entry["version"]):
-        return f"has a 'version' that is not a valid Docker tag: '{entry['version']}'"
+    if not TAG.fullmatch(version):
+        return f"has a 'version' that is not a valid Docker tag: '{version}'"
     return None
 
 
 def parse_containers(raw: str) -> list[tuple[str, str]]:
     """The (name, version) pairs of containers_json, checked in full."""
     try:
-        data = json.loads(raw)
+        data: object = json.loads(raw)
     # Nesting past json's recursion limit raises RecursionError.
     except (ValueError, RecursionError) as err:
         raise ActionError(CONTAINERS_ERROR) from err
     if not isinstance(data, list) or not data:
         raise ActionError(CONTAINERS_ERROR)
     pairs: list[tuple[str, str]] = []
-    for index, entry in enumerate(data):
+    for index, entry in enumerate(cast(list[object], data)):
         problem = _container_problem(entry)
         if problem:
-            name = entry.get("name") if isinstance(entry, dict) else None
+            name = (
+                cast(dict[str, object], entry).get("name")
+                if isinstance(entry, dict)
+                else None
+            )
             label = name if isinstance(name, str) and name else f"#{index + 1}"
             raise ActionError(f"{CONTAINERS_ERROR}; entry {label} {problem}")
-        pairs.append((entry["name"], entry["version"]))
+        fields = cast(dict[str, object], entry)
+        pairs.append((cast(str, fields["name"]), cast(str, fields["version"])))
     names = [name for name, _ in pairs]
     duplicates = sorted({name for name in names if names.count(name) > 1})
     if duplicates:
@@ -232,7 +246,7 @@ def _containers(
     pull: str, push: str, namespace: str, release_tag: str
 ) -> list[Container]:
     """containers_json, resolved against the registry bases."""
-    containers = []
+    containers: list[Container] = []
     for name, version in parse_containers(gha.env("INPUT_CONTAINERS_JSON")):
         # Release-file names are relative to the namespace, as in
         # global-jjb's release-job.sh.

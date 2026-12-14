@@ -222,7 +222,7 @@ def _login(args: list[str]) -> int:
     )
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "config.json"
-    config = json.loads(path.read_text()) if path.exists() else {}
+    config: dict[str, Any] = json.loads(path.read_text()) if path.exists() else {}
     token = base64.b64encode(f"{user}:{password}".encode()).decode()
     config.setdefault("auths", {})[host] = {"auth": token}
     path.write_text(json.dumps(config))

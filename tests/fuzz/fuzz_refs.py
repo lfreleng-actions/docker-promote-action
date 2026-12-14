@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -45,7 +46,7 @@ from scripts.refs import (  # noqa: E402  (needs the path above)
     is_registry,
     login_endpoint,
 )
-from tests.fuzz import fuzz_argv, grammar  # noqa: E402
+from tests.fuzz import Atheris, fuzz_argv, grammar  # noqa: E402
 
 
 def expected_base_ok(base: str) -> bool:
@@ -168,11 +169,13 @@ SEEDS: tuple[bytes, ...] = (
 
 def main() -> None:
     """Fuzz ``check`` under Atheris, from the seeds unless given inputs."""
+    # Atheris is an optional dependency used only when fuzzing.
     import atheris  # type: ignore[import-not-found,unused-ignore]
 
-    atheris.instrument_all()  # pyright: ignore[reportAttributeAccessIssue]
-    atheris.Setup(fuzz_argv(sys.argv, SEEDS), check)
-    atheris.Fuzz()
+    fuzzer = cast(Atheris, atheris)
+    fuzzer.instrument_all()
+    fuzzer.Setup(fuzz_argv(sys.argv, SEEDS), check)
+    fuzzer.Fuzz()
 
 
 if __name__ == "__main__":
