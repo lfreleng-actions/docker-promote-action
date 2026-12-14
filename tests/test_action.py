@@ -481,7 +481,8 @@ class PromoteTest(SandboxTestCase):
         run = run_action(self.sandbox, **inputs())
         self.assertEqual(run.status, 1)
         # Every line the runner would execute, given ::stop-commands::.
-        live, resume = [], ""
+        live: list[str] = []
+        resume = ""
         for line in run.stdout.splitlines():
             if resume:
                 resume = "" if line == resume else resume
@@ -587,7 +588,7 @@ class VersionTest(unittest.TestCase):
             "v3",
             "9.0.0-01",
         ]
-        cases = [
+        cases: list[tuple[str, list[str], bool, str]] = [
             # (candidate, existing tags, move, highest)
             ("1.0.0", [], True, ""),
             ("2.0.1", ["2.0.0", "latest"], True, "2.0.0"),
@@ -1748,7 +1749,9 @@ class CraneEnvironmentTest(unittest.TestCase):
     def test_password_input_not_inherited(self) -> None:
         secret = {"INPUT_REGISTRY_PASSWORD": "pw", "KEEP": "1"}
         with mock.patch.dict(os.environ, secret):
-            env = crane.Crane("crane", "/tmp/config")._env()
+            action = crane.Crane("crane", "/tmp/config")
+            # The test deliberately exercises the private environment filter.
+            env = action._env()  # pyright: ignore[reportPrivateUsage]
         self.assertNotIn("INPUT_REGISTRY_PASSWORD", env)
         self.assertEqual(env["KEEP"], "1")
         self.assertEqual(env["DOCKER_CONFIG"], "/tmp/config")

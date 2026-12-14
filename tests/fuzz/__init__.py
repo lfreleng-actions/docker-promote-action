@@ -13,7 +13,18 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Protocol
+
+
+class Atheris(Protocol):
+    """The subset of Atheris used by the optional fuzz harnesses."""
+
+    def instrument_all(self) -> None: ...
+
+    def Setup(self, argv: Sequence[str], callback: Callable[[bytes], None]) -> None: ...
+
+    def Fuzz(self) -> None: ...
 
 
 def write_seeds(directory: str, seeds: Sequence[bytes]) -> None:

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterable
 from types import SimpleNamespace
 from unittest import mock
 
@@ -48,7 +49,7 @@ class HarnessContractTest(unittest.TestCase):
         directory = args.pop()
         self.addCleanup(shutil.rmtree, directory)
         self.assertEqual(args, ["harness.py", "-runs=0"])
-        written = []
+        written: list[bytes] = []
         for name in sorted(os.listdir(directory)):
             with open(os.path.join(directory, name), "rb") as handle:
                 written.append(handle.read())
@@ -176,6 +177,7 @@ class LatestOracleTest(unittest.TestCase):
             ("2.0.1", ["2.0.0"], Decision(True, "", "r")),
             ("2.0.1", [], Decision(True, "2.0.1", "r")),
             ("2.0.1", ["2.0.0"], Decision(True, "2.0.0", "")),
+            # An integer must not pass as a boolean in the decision.
             ("2.0.1", ["2.0.0"], Decision(1, "2.0.0", "r")),  # type: ignore[arg-type]
             # A tag past Docker's cap never counts as the highest.
             ("1.0.0", [LONGEST + "1"], Decision(False, LONGEST + "1", "r")),
@@ -191,10 +193,10 @@ class LatestOracleTest(unittest.TestCase):
         # also empty the oracle's tags and pass a downgrade.
         real = fuzz_latest.decide
 
-        def clearing(candidate: str, tags: object) -> Decision:
+        def clearing(candidate: str, tags: Iterable[str]) -> Decision:
             if isinstance(tags, list):
                 tags.clear()
-            return real(candidate, tags)  # type: ignore[arg-type]
+            return real(candidate, tags)
 
         data = b"1.2.5\n2.0.0"
         fuzz_latest.check(data)
@@ -207,14 +209,14 @@ class LatestOracleTest(unittest.TestCase):
         # reason, on an iterator alone must not pass as the same outcome.
         real = fuzz_latest.decide
 
-        def fabricating(candidate: str, tags: object) -> Decision:
-            decision = real(candidate, tags)  # type: ignore[arg-type]
+        def fabricating(candidate: str, tags: Iterable[str]) -> Decision:
+            decision = real(candidate, tags)
             if isinstance(tags, list):
                 return decision
             return Decision(decision.move, "v" + decision.highest, decision.reason)
 
-        def reasonless(candidate: str, tags: object) -> Decision:
-            decision = real(candidate, tags)  # type: ignore[arg-type]
+        def reasonless(candidate: str, tags: Iterable[str]) -> Decision:
+            decision = real(candidate, tags)
             if isinstance(tags, list):
                 return decision
             return Decision(decision.move, decision.highest, "")
@@ -304,6 +306,15 @@ class ReleaseInputsOracleTest(unittest.TestCase):
             pushed = [{"image": name, "digest": digest} for name in names]
             return b"\x01" + json.dumps(pushed).encode()
 
+        def no_base_problem(_base: str) -> None:
+            return None
+
+        def identity_repository(repository: str) -> str:
+            return repository
+
+        def remove_library(repository: str) -> str:
+            return repository.replace("/library/", "/")
+
         cases: tuple[tuple[str, object, bytes], ...] = (
             (
                 "TAG",
@@ -337,22 +348,22 @@ class ReleaseInputsOracleTest(unittest.TestCase):
                 re.compile(r"sha256:[0-9a-f]{64}"),
                 images("ghcr.io/a", digest="sha512:" + "f" * 128),
             ),
-            ("base_problem", lambda base: None, images("localhost:0/a")),
-            ("base_problem", lambda base: None, images("[deadbeef]:5000/a")),
+            ("base_problem", no_base_problem, images("localhost:0/a")),
+            ("base_problem", no_base_problem, images("[deadbeef]:5000/a")),
             ("MAX_PATH", 256, images("ghcr.io/" + "a" * 256)),
             (
                 "canonical_repository",
-                lambda repository: repository,
+                identity_repository,
                 images("docker.io/app", "index.docker.io/library/app"),
             ),
             (
                 "canonical_repository",
-                lambda repository: repository,
+                identity_repository,
                 images("GHCR.io/app", "ghcr.io/app"),
             ),
             (
                 "canonical_repository",
-                lambda repository: repository.replace("/library/", "/"),
+                remove_library,
                 images("ghcr.io/library/a", "ghcr.io/a"),
             ),
         )
@@ -403,12 +414,22 @@ class ReleaseInputsOracleTest(unittest.TestCase):
             fuzz_release_inputs, "json", SimpleNamespace(loads=loads)
         ):
             fuzz_release_inputs.check(data)
-            for got in ([("a", "2")], [("a", "1"), ("a", "1")]):
+            wrong_results: tuple[list[tuple[str, str]], ...] = (
+                [("a", "2")],
+                [("a", "1"), ("a", "1")],
+            )
+            for got in wrong_results:
                 with self.subTest(got=got), self.assertRaises(AssertionError):
+
+                    def wrong_parser(
+                        raw: str, result: list[tuple[str, str]] = got
+                    ) -> list[tuple[str, str]]:
+                        return result
+
                     with mock.patch.object(
                         fuzz_release_inputs,
                         "parse_containers",
-                        lambda raw, got=got: got,
+                        wrong_parser,
                     ):
                         fuzz_release_inputs.check(data)
         self.assertEqual(sys.getrecursionlimit(), limit)

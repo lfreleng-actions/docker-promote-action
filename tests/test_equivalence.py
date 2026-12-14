@@ -145,7 +145,7 @@ class Differential(SandboxTestCase):
     """Run both implementations from the same registry state."""
 
     def both(self, seed: Seed, inputs: Mapping[str, str]) -> tuple[Run, Run]:
-        runs = []
+        runs: list[Run] = []
         for runner in ("legacy", "action"):
             self.tearDown()
             self.setUp()
